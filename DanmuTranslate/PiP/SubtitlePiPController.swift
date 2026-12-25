@@ -54,10 +54,6 @@ final class SubtitlePiPController: NSObject, ObservableObject {
         displayView.displayLayer.videoGravity = .resizeAspect
     }
 
-    deinit {
-        timer?.invalidate()
-    }
-
     var isSupported: Bool {
         AVPictureInPictureController.isPictureInPictureSupported()
     }

@@ -35,7 +35,7 @@ final class DeepSeekClient: @unchecked Sendable {
         return try await withTaskCancellationHandler {
             try await withThrowingTaskGroup(of: RaceOutcome.self) { group in
                 group.addTask {
-                    .value(try await streamTask.value)
+                    return RaceOutcome.value(try await streamTask.value)
                 }
                 group.addTask {
                     try await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))

@@ -38,6 +38,9 @@ jobs:
 
       - name: Build for iPhone without Apple signing
         run: |
+          set -o pipefail
+          mkdir -p build
+          rm -f build/xcodebuild.log
           xcodebuild \
             -project DanmuTranslate.xcodeproj \
             -scheme DanmuTranslate \
@@ -50,7 +53,34 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             CODE_SIGN_STYLE=Manual \
             DEVELOPMENT_TEAM="" \
-            build
+            SWIFT_COMPILATION_MODE=incremental \
+            SWIFT_OPTIMIZATION_LEVEL=-Onone \
+            SWIFT_STRICT_CONCURRENCY=minimal \
+            build 2>&1 | tee build/xcodebuild.log
+
+      - name: Show Swift compiler errors
+        if: failure()
+        run: |
+          set +e
+          echo "===== error / crash lines ====="
+          grep -n -E "error:|fatal error:|BUILD FAILED|The following build commands failed|Stack dump|Please submit a bug report|Command Swift.*failed|signal|segmentation|Abort trap" build/xcodebuild.log | head -n 200
+          echo "===== last 250 lines ====="
+          tail -n 250 build/xcodebuild.log
+          echo "===== matched lines in job summary ====="
+          {
+            echo "## xcodebuild diagnostics"
+            echo '```text'
+            grep -n -E "error:|fatal error:|BUILD FAILED|The following build commands failed|Stack dump|Please submit a bug report|Command Swift.*failed|signal|segmentation|Abort trap" build/xcodebuild.log | head -n 120
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload xcodebuild log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: build/xcodebuild.log
+          if-no-files-found: ignore
 
       - name: Verify app and broadcast extension
         run: |
