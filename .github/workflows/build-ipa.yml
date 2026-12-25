@@ -1,0 +1,114 @@
+name: Build DanmuTranslate IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      APP_PATH: build/Build/Products/Release-iphoneos/DanmuTranslate.app
+      APPEX_PATH: build/Build/Products/Release-iphoneos/DanmuTranslate.app/PlugIns/DanmuBroadcast.appex
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Regenerate Xcode project
+        run: node tools/generate-xcodeproj.mjs
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Build for iPhone without Apple signing
+        run: |
+          xcodebuild \
+            -project DanmuTranslate.xcodeproj \
+            -scheme DanmuTranslate \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM="" \
+            build
+
+      - name: Verify app and broadcast extension
+        run: |
+          set -euo pipefail
+          test -d "$APP_PATH"
+          test -d "$APPEX_PATH"
+          ls -la "$APP_PATH"
+          ls -la "$APPEX_PATH"
+
+      - name: Ad-hoc sign extension and app with App Group entitlements
+        run: |
+          set -euo pipefail
+          codesign --force --sign - --timestamp=none \
+            --entitlements DanmuBroadcast/DanmuBroadcast.entitlements \
+            "$APPEX_PATH"
+          codesign --force --sign - --timestamp=none \
+            --entitlements DanmuTranslate/DanmuTranslate.entitlements \
+            "$APP_PATH"
+          codesign --verify --deep --strict --verbose=2 "$APP_PATH"
+
+      - name: Confirm matching App Group is embedded
+        run: |
+          python3 - <<'PY'
+          import os
+          import plistlib
+          import subprocess
+          import sys
+
+          def groups(path):
+              result = subprocess.run(
+                  ["codesign", "-d", "--entitlements", ":-", path],
+                  capture_output=True,
+                  text=True,
+              )
+              if result.returncode != 0:
+                  raise SystemExit(f"codesign failed for {path}: {result.stderr}")
+              text = result.stdout
+              start = text.find("<?xml")
+              if start < 0:
+                  raise SystemExit(f"no entitlements XML found for {path}")
+              data = plistlib.loads(text[start:].encode("utf-8"))
+              return data.get("com.apple.security.application-groups", [])
+
+          app_groups = groups(os.environ["APP_PATH"])
+          ext_groups = groups(os.environ["APPEX_PATH"])
+          print("App App Groups:", app_groups)
+          print("Extension App Groups:", ext_groups)
+          if len(app_groups) != 1 or app_groups != ext_groups:
+              raise SystemExit("App and extension must contain the same single App Group")
+          PY
+
+      - name: Package IPA
+        run: |
+          set -euo pipefail
+          rm -rf build/ipa
+          mkdir -p build/ipa/Payload
+          cp -R "$APP_PATH" build/ipa/Payload/
+          (cd build/ipa && zip -qry ../DanmuTranslate.ipa Payload)
+          ls -lh build/DanmuTranslate.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DanmuTranslate-ipa
+          path: build/DanmuTranslate.ipa
+          if-no-files-found: error
