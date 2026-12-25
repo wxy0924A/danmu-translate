@@ -441,6 +441,13 @@ extension SubtitlePiPController: AVPictureInPictureControllerDelegate {
 }
 
 extension SubtitlePiPController: AVPictureInPictureSampleBufferPlaybackDelegate {
+    nonisolated func pictureInPictureController(
+        _ pictureInPictureController: AVPictureInPictureController,
+        didTransitionToRenderSize newRenderSize: CMVideoDimensions
+    ) {
+        // The subtitle canvas has a fixed 720x405 layout; no relayout is needed.
+    }
+
     nonisolated func pictureInPictureControllerTimeRangeForPlayback(
         _ pictureInPictureController: AVPictureInPictureController
     ) -> CMTimeRange {
