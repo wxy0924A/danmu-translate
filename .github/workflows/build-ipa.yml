@@ -8,9 +8,14 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: build-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
-    runs-on: macos-15
+    # macOS 15 arm64 (macos-15) is capacity-constrained; use the Intel pool.
+    runs-on: macos-15-intel
     timeout-minutes: 30
     env:
       APP_PATH: build/Build/Products/Release-iphoneos/DanmuTranslate.app
